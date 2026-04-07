@@ -22,6 +22,37 @@ pnpm workspace monorepo using TypeScript. Full-stack Volatility2 Memory Forensic
 
 - **volatility-gui** (`/`) — React+Vite frontend for Volatility2 GUI
 - **api-server** (`/api`) — Express API server
+- **volatility-desktop** (`artifacts/desktop/`) — Electron desktop app (standalone, SQLite, no PostgreSQL)
+
+## Desktop App Architecture (`artifacts/desktop/`)
+
+- **Main process** (`src/main/index.ts`) — Electron entry, finds free port, starts embedded Express
+- **Embedded server** (`src/main/server/`) — Express + better-sqlite3 + Drizzle ORM (SQLite)
+  - `db.ts` — SQLite schema: sessions, plugin_runs, timeline_events
+  - `index.ts` — all API routes (health, sessions, plugins, volatility)
+  - `volatility.ts` — Volatility 2/3 detection with demo-mode fallback
+- **Preload** (`src/preload/index.ts`) — exposes `window.api.getServerUrl()` to renderer
+- **Renderer** (`src/renderer/src/`) — React + React Query + wouter + shadcn/ui
+  - `lib/api.ts` — all React Query hooks (useGetSession, useRunPlugin, etc.)
+  - `lib/apiBase.ts` — resolves absolute API URL from preload
+  - Pages: Home, SessionWorkspace, Timeline, Plugins
+
+### Desktop Build Commands
+
+```bash
+cd artifacts/desktop
+pnpm build          # build all three bundles (main, preload, renderer)
+pnpm dist           # build + package for current platform
+pnpm dist:win       # Windows installer (.exe + portable)
+pnpm dist:mac       # macOS DMG (x64 + arm64)
+pnpm dist:linux     # Linux AppImage + deb
+```
+
+### Volatility Detection Order (Desktop)
+
+1. Virtual environment at `<userData>/venv/` (created by `resources/scripts/setup_volatility.sh`)
+2. System PATH (`vol`, `vol.py`)
+3. Demo mode (realistic fake output, no Volatility required)
 
 ## Key Features
 

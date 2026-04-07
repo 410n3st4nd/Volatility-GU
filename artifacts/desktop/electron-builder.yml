@@ -1,0 +1,58 @@
+appId: com.volatility.desktop
+productName: VolatilityGUI
+copyright: Copyright © 2025 VolatilityGUI
+
+directories:
+  buildResources: build
+  output: dist
+
+files:
+  - dist-electron
+  - "!**/.{git,gitignore}"
+  - "!**/*.{md,txt}"
+  - "!**/{test,tests,spec,specs,__tests__}/**"
+
+extraResources:
+  - from: resources/
+    to: resources/
+    filter:
+      - "**/*"
+
+asar: true
+
+win:
+  target:
+    - target: nsis
+      arch: [x64]
+    - target: portable
+      arch: [x64]
+  icon: build/icon.ico
+
+nsis:
+  oneClick: false
+  allowToChangeInstallationDirectory: true
+  installerIcon: build/icon.ico
+  uninstallerIcon: build/icon.ico
+  installerHeaderIcon: build/icon.ico
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: VolatilityGUI
+
+mac:
+  target:
+    - target: dmg
+      arch: [x64, arm64]
+  icon: build/icon.icns
+  category: public.app-category.developer-tools
+
+linux:
+  target:
+    - target: AppImage
+      arch: [x64]
+    - target: deb
+      arch: [x64]
+  icon: build/icon.png
+  category: Security
+  description: Memory Forensics GUI for Volatility 2 & 3
+
+publish: null
