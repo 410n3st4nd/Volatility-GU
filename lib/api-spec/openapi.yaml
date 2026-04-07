@@ -1,0 +1,495 @@
+openapi: 3.1.0
+info:
+  title: Api
+  version: 0.1.0
+  description: Volatility2 Memory Forensics API
+servers:
+  - url: /api
+    description: Base API path
+tags:
+  - name: health
+    description: Health operations
+  - name: sessions
+    description: Memory analysis sessions
+  - name: plugins
+    description: Plugin execution and results
+  - name: timeline
+    description: Timeline operations
+paths:
+  /healthz:
+    get:
+      operationId: healthCheck
+      tags: [health]
+      summary: Health check
+      responses:
+        "200":
+          description: Healthy
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HealthStatus"
+
+  /sessions:
+    get:
+      operationId: listSessions
+      tags: [sessions]
+      summary: List all analysis sessions
+      responses:
+        "200":
+          description: List of sessions
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Session"
+    post:
+      operationId: createSession
+      tags: [sessions]
+      summary: Create a new analysis session
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateSessionBody"
+      responses:
+        "201":
+          description: Session created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Session"
+
+  /sessions/{id}:
+    get:
+      operationId: getSession
+      tags: [sessions]
+      summary: Get a session by ID
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Session found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Session"
+        "404":
+          description: Session not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    delete:
+      operationId: deleteSession
+      tags: [sessions]
+      summary: Delete a session
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "204":
+          description: Deleted
+
+  /sessions/{id}/upload:
+    post:
+      operationId: uploadMemoryImage
+      tags: [sessions]
+      summary: Upload a memory image file
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              properties:
+                file:
+                  type: string
+                  format: binary
+      responses:
+        "200":
+          description: File uploaded successfully
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UploadResult"
+
+  /sessions/{id}/profile:
+    post:
+      operationId: detectProfile
+      tags: [sessions]
+      summary: Detect OS profile for memory image
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Profile detected
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProfileDetectResult"
+
+  /sessions/{id}/runs:
+    get:
+      operationId: listRuns
+      tags: [plugins]
+      summary: List all plugin runs for a session
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: List of plugin runs
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/PluginRun"
+    post:
+      operationId: runPlugin
+      tags: [plugins]
+      summary: Execute a Volatility2 plugin
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RunPluginBody"
+      responses:
+        "200":
+          description: Plugin executed successfully
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PluginRun"
+        "400":
+          description: Invalid request
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /sessions/{id}/runs/{runId}:
+    get:
+      operationId: getRun
+      tags: [plugins]
+      summary: Get a specific plugin run result
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+        - name: runId
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Plugin run found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PluginRun"
+
+  /sessions/{id}/timeline:
+    get:
+      operationId: getTimeline
+      tags: [timeline]
+      summary: Get timeline events for a session
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Timeline events
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/TimelineEvent"
+
+  /sessions/{id}/summary:
+    get:
+      operationId: getSessionSummary
+      tags: [sessions]
+      summary: Get a forensic summary for a session
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Session summary
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SessionSummary"
+
+  /plugins:
+    get:
+      operationId: listPlugins
+      tags: [plugins]
+      summary: Get the full Volatility2 plugin dictionary
+      responses:
+        "200":
+          description: Plugin list
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/PluginInfo"
+
+components:
+  schemas:
+    HealthStatus:
+      type: object
+      properties:
+        status:
+          type: string
+      required: [status]
+
+    ErrorResponse:
+      type: object
+      properties:
+        error:
+          type: string
+        message:
+          type: string
+      required: [error, message]
+
+    Session:
+      type: object
+      properties:
+        id:
+          type: integer
+        name:
+          type: string
+        fileName:
+          type: string
+          nullable: true
+        filePath:
+          type: string
+          nullable: true
+        profile:
+          type: string
+          nullable: true
+        status:
+          type: string
+          enum: [created, uploading, ready, analyzing, error]
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+      required: [id, name, status, createdAt, updatedAt]
+
+    CreateSessionBody:
+      type: object
+      properties:
+        name:
+          type: string
+      required: [name]
+
+    UploadResult:
+      type: object
+      properties:
+        success:
+          type: boolean
+        fileName:
+          type: string
+        filePath:
+          type: string
+        fileSize:
+          type: integer
+      required: [success, fileName, filePath, fileSize]
+
+    ProfileDetectResult:
+      type: object
+      properties:
+        profile:
+          type: string
+          nullable: true
+        suggestions:
+          type: array
+          items:
+            type: string
+        confidence:
+          type: string
+          nullable: true
+      required: [suggestions]
+
+    PluginRun:
+      type: object
+      properties:
+        id:
+          type: integer
+        sessionId:
+          type: integer
+        pluginName:
+          type: string
+        category:
+          type: string
+        profile:
+          type: string
+          nullable: true
+        args:
+          type: string
+          nullable: true
+        status:
+          type: string
+          enum: [pending, running, success, error]
+        output:
+          type: string
+          nullable: true
+        parsedOutput:
+          nullable: true
+        durationMs:
+          type: integer
+          nullable: true
+        startedAt:
+          type: string
+          format: date-time
+          nullable: true
+        completedAt:
+          type: string
+          format: date-time
+          nullable: true
+        createdAt:
+          type: string
+          format: date-time
+      required: [id, sessionId, pluginName, category, status, createdAt]
+
+    RunPluginBody:
+      type: object
+      properties:
+        pluginName:
+          type: string
+        profile:
+          type: string
+          nullable: true
+        args:
+          type: string
+          nullable: true
+      required: [pluginName]
+
+    TimelineEvent:
+      type: object
+      properties:
+        id:
+          type: integer
+        sessionId:
+          type: integer
+        timestamp:
+          type: string
+          nullable: true
+        eventType:
+          type: string
+        description:
+          type: string
+        source:
+          type: string
+        data:
+          nullable: true
+      required: [id, sessionId, eventType, description, source]
+
+    SessionSummary:
+      type: object
+      properties:
+        sessionId:
+          type: integer
+        totalRuns:
+          type: integer
+        successfulRuns:
+          type: integer
+        failedRuns:
+          type: integer
+        pluginsByCategory:
+          type: object
+          additionalProperties:
+            type: integer
+        lastRunAt:
+          type: string
+          format: date-time
+          nullable: true
+        profile:
+          type: string
+          nullable: true
+      required: [sessionId, totalRuns, successfulRuns, failedRuns, pluginsByCategory]
+
+    PluginInfo:
+      type: object
+      properties:
+        name:
+          type: string
+        category:
+          type: string
+        description:
+          type: string
+        usage:
+          type: string
+        parameters:
+          type: array
+          items:
+            $ref: "#/components/schemas/PluginParam"
+        outputType:
+          type: string
+          enum: [table, text, list, tree]
+        os:
+          type: array
+          items:
+            type: string
+      required: [name, category, description, usage, parameters, outputType, os]
+
+    PluginParam:
+      type: object
+      properties:
+        name:
+          type: string
+        flag:
+          type: string
+        description:
+          type: string
+        required:
+          type: boolean
+        default:
+          type: string
+          nullable: true
+      required: [name, flag, description, required]

@@ -1,0 +1,31 @@
+kind = "web"
+previewPath = "/"
+title = "Volatility2 Memory Forensics GUI"
+version = "1.0.0"
+id = "artifacts/volatility-gui"
+router = "path"
+
+[[integratedSkills]]
+name = "react-vite"
+version = "1.0.0"
+
+[[services]]
+name = "web"
+paths = [ "/" ]
+localPort = 25547
+
+[services.development]
+run = "pnpm --filter @workspace/volatility-gui run dev"
+
+[services.production]
+build = [ "pnpm", "--filter", "@workspace/volatility-gui", "run", "build" ]
+publicDir = "artifacts/volatility-gui/dist/public"
+serve = "static"
+
+[[services.production.rewrites]]
+from = "/*"
+to = "/index.html"
+
+[services.env]
+PORT = "25547"
+BASE_PATH = "/"

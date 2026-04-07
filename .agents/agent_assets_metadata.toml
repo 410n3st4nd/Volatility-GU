@@ -1,0 +1,8 @@
+uploads = []
+generated = []
+
+[[outputs]]
+id = "ZY_oNrwgyqFtETcVCtuXl"
+uri = "file://SETUP_GUIDE.md"
+type = "text"
+title = "Setup Guide — Windows & Linux"
