@@ -19,15 +19,26 @@ export interface TimelineEntry {
 
 function isVolatilityAvailable(): Promise<boolean> {
   return new Promise((resolve) => {
-    const proc = spawn("which", ["vol.py"]);
-    proc.on("close", (code) => resolve(code === 0));
+    // Do a real test invocation, not just `which`, to catch segfaults or missing deps
+    const proc = spawn("vol.py", ["--help"]);
+    let exited = false;
+    proc.on("error", () => { exited = true; resolve(false); });
+    proc.on("close", (code) => {
+      if (!exited) resolve(code === 0);
+    });
+    setTimeout(() => { if (!exited) { proc.kill(); resolve(false); } }, 5000);
   });
 }
 
 function isVolatility3Available(): Promise<boolean> {
   return new Promise((resolve) => {
-    const proc = spawn("which", ["vol"]);
-    proc.on("close", (code) => resolve(code === 0));
+    const proc = spawn("vol", ["--help"]);
+    let exited = false;
+    proc.on("error", () => { exited = true; resolve(false); });
+    proc.on("close", (code) => {
+      if (!exited) resolve(code === 0);
+    });
+    setTimeout(() => { if (!exited) { proc.kill(); resolve(false); } }, 5000);
   });
 }
 
@@ -84,21 +95,29 @@ export async function runVolatilityPlugin(
       args.push(...extra);
     }
 
-    logger.info({ pluginName, args }, "Running Volatility 3 plugin");
+    const cmdStr = `vol -f "${filePath}" ${pluginName}${extraArgs ? " " + extraArgs.trim() : ""}`;
+    logger.info({ pluginName, cmd: cmdStr }, "Running Volatility 3 plugin");
     const { stdout, stderr, exitCode } = await runCommand("vol", args);
     const durationMs = Date.now() - start;
-    const output = stdout || stderr;
 
-    if (exitCode !== 0 && !stdout) {
+    if (exitCode !== 0) {
+      const combined = [
+        `[Command] ${cmdStr}`,
+        `[Exit Code] ${exitCode}`,
+        stdout ? `[Output]\n${stdout}` : null,
+        stderr ? `[Error]\n${stderr}` : null,
+        !stdout && !stderr ? "Plugin produced no output." : null,
+      ].filter(Boolean).join("\n\n");
       return {
         success: false,
-        output: stderr || "Plugin failed with no output",
+        output: combined,
         durationMs,
         error: `Exit code: ${exitCode}`,
       };
     }
 
-    return { success: true, output: output || "(No output from plugin)", durationMs };
+    const output = (stdout || stderr || "(No output from plugin)").trim();
+    return { success: true, output, durationMs };
   }
 
   // Volatility 2 path
@@ -122,41 +141,98 @@ export async function runVolatilityPlugin(
     args.push(...extra);
   }
 
-  logger.info({ pluginName, args }, "Running Volatility 2 plugin");
+  const cmdStr2 = `vol.py -f "${filePath}"${profile ? ` --profile=${profile}` : ""} ${pluginName}${extraArgs ? " " + extraArgs.trim() : ""}`;
+  logger.info({ pluginName, cmd: cmdStr2 }, "Running Volatility 2 plugin");
 
   const { stdout, stderr, exitCode } = await runCommand("vol.py", args);
   const durationMs = Date.now() - start;
 
-  const output = stdout || stderr;
-
-  if (exitCode !== 0 && !stdout) {
+  if (exitCode !== 0) {
+    const combined = [
+      `[Command] ${cmdStr2}`,
+      `[Exit Code] ${exitCode}`,
+      stdout ? `[Output]\n${stdout}` : null,
+      stderr ? `[Error]\n${stderr}` : null,
+      !stdout && !stderr ? "Plugin produced no output." : null,
+    ].filter(Boolean).join("\n\n");
     return {
       success: false,
-      output: stderr || "Plugin failed with no output",
+      output: combined,
       durationMs,
       error: `Exit code: ${exitCode}`,
     };
   }
 
+  const output = (stdout || stderr || "(No output from plugin)").trim();
   return {
     success: true,
-    output: output || "(No output from plugin)",
+    output,
     durationMs,
   };
 }
 
 export async function detectProfile(filePath: string): Promise<{ profile: string | null; suggestions: string[]; confidence: string | null }> {
-  const available = await isVolatilityAvailable();
+  const [vol2Available, vol3Available] = await Promise.all([
+    isVolatilityAvailable(),
+    isVolatility3Available(),
+  ]);
 
-  if (!available) {
+  // Try vol3 first to detect OS info (works without profiles)
+  if (vol3Available) {
+    logger.info({ filePath }, "Attempting OS detection with Volatility 3 (windows.info)");
+    const { stdout: vol3out, exitCode } = await runCommand("vol", ["-f", filePath, "windows.info"], 90000);
+    if (exitCode === 0 && vol3out) {
+      const majorMatch = vol3out.match(/NtMajorVersion\s+(\d+)/i);
+      const minorMatch = vol3out.match(/NtMinorVersion\s+(\d+)/i);
+      const is64bit = vol3out.match(/Is64Bit\s+True/i);
+      if (majorMatch) {
+        const major = parseInt(majorMatch[1]);
+        const minor = minorMatch ? parseInt(minorMatch[1]) : 0;
+        const arch = is64bit ? "x64" : "x86";
+        let osName = `Windows${major}.${minor}`;
+        let v2Profile: string | null = null;
+        if (major === 10) { osName = "Windows 10+"; v2Profile = `Win10x64_19041`; }
+        else if (major === 6) {
+          if (minor === 3) { osName = "Windows 8.1"; v2Profile = is64bit ? `Win8SP1x64` : `Win8SP1x86`; }
+          else if (minor === 2) { osName = "Windows 8"; v2Profile = is64bit ? `Win8SP0x64` : `Win8SP0x86`; }
+          else if (minor === 1) { osName = "Windows 7"; v2Profile = is64bit ? `Win7SP1x64` : `Win7SP1x86`; }
+          else if (minor === 0) { osName = "Windows Vista"; v2Profile = is64bit ? `VistaSP2x64` : `VistaSP2x86`; }
+        } else if (major === 5) {
+          if (minor === 2) { osName = "Windows XP x64 / Server 2003"; v2Profile = `WinXPSP2x64`; }
+          else if (minor === 1) { osName = "Windows XP"; v2Profile = `WinXPSP3x86`; }
+        }
+        const suggestions = v2Profile ? [v2Profile] : [];
+        return {
+          profile: v2Profile,
+          suggestions,
+          confidence: `Detected via Volatility 3 (${osName} ${arch})`,
+        };
+      }
+    }
+
+    // Try linux detection
+    const { stdout: linuxout, exitCode: linuxExit } = await runCommand("vol", ["-f", filePath, "linux.pslist"], 60000);
+    if (linuxExit === 0 && linuxout && linuxout.includes("PID")) {
+      return {
+        profile: null,
+        suggestions: [],
+        confidence: "Detected as Linux image (use linux.* plugins in Volatility 3)",
+      };
+    }
+  }
+
+  if (!vol2Available) {
+    logger.warn({ filePath }, "Neither Volatility 2 nor Volatility 3 could detect a profile");
     return {
-      profile: "Win7SP1x64",
-      suggestions: ["Win7SP1x64", "Win7SP0x64", "Win2008R2SP1x64", "Win7SP1x86"],
-      confidence: "Simulated (Volatility not installed)",
+      profile: null,
+      suggestions: [],
+      confidence: "Could not detect profile — Volatility 2 unavailable in this environment. Use Volatility 3 plugins (windows.*, linux.*, mac.*) instead.",
     };
   }
 
-  const { stdout } = await runCommand("vol.py", ["-f", filePath, "imageinfo"]);
+  // Volatility 2 imageinfo fallback
+  logger.info({ filePath }, "Running vol.py imageinfo for profile detection");
+  const { stdout } = await runCommand("vol.py", ["-f", filePath, "imageinfo"], 120000);
 
   const suggestions: string[] = [];
   let topProfile: string | null = null;
@@ -168,7 +244,7 @@ export async function detectProfile(filePath: string): Promise<{ profile: string
     topProfile = raw[0] ?? null;
   }
 
-  return { profile: topProfile, suggestions, confidence: topProfile ? "detected" : null };
+  return { profile: topProfile, suggestions, confidence: topProfile ? "detected via imageinfo" : "imageinfo ran but no profile found" };
 }
 
 const W = "\\";
